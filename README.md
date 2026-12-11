@@ -321,7 +321,7 @@ pull request; no API key anywhere):
 | **CI, Linux** (`test`: real PostgreSQL + pgvector, no models in the cache) | 1,318 collected: **1,314 passed**, 4 skipped, 0 failed |
 | **CI, Windows** (`windows`: everything that needs neither PostgreSQL nor the models) | 840 passed, 478 skipped, 0 failed |
 | **Windows laptop**, both models cached | 1,318 collected: **1,316 passed**, 2 skipped, 0 failed |
-| **Windows laptop**, both models cached, **2026-12-10, `v2-upgrade` branch** (Phase 1 deployment files) | 1,352 collected: **1,350 passed**, 2 skipped, 0 failed |
+| **Windows laptop**, both models cached, **2026-12-11, `v2-upgrade` branch** (Phase 1 deployment files), database `pgvector/pgvector:1.0.0-pg16` | 1,353 collected: **1,351 passed**, 2 skipped, 0 failed |
 
 (The earlier "models not in the cache" laptop row was not re-measured for this
 commit, so it is not repeated here.)
@@ -441,7 +441,7 @@ The full procedure, with the Windows notes and the evaluation commands, is in [d
 | Need | Why |
 | --- | --- |
 | Python 3.13 | `requires-python = ">=3.13"`. |
-| PostgreSQL 16 **with the pgvector extension** | The only datastore. A plain `postgres` image has no `vector` type. `pgvector/pgvector:pg16` is the quickest source (below). |
+| PostgreSQL 16 **with the pgvector extension** | The only datastore. A plain `postgres` image has no `vector` type. `pgvector/pgvector:1.0.0-pg16` (pgvector 1.0.0 on PostgreSQL 16, pinned so every setup gets the same database) is the quickest source (below). |
 | About 2 GB of disk for `pip install` | Local embeddings and reranking pull in torch. |
 | The two local models in your Hugging Face cache (about 200 MB) | The application loads them with `local_files_only=True` and never downloads while it runs. Without them every ingest and query fails with "the embedding model is unavailable". `python scripts/download_models.py` fetches them once. |
 | A Gemini key | Only for generating answers in Live Mode (the model defaults to `gemini-3.5-flash-lite`). Retrieval, the evaluation of retrieval, and both demos need neither. |
@@ -459,7 +459,7 @@ python scripts/download_models.py    # once; --dry-run shows what it would fetch
 # on Debian/Ubuntu, `sudo apt-get install postgresql-16-pgvector`)
 docker run -d --name knowledgeos-db -p 5432:5432 \
   -e POSTGRES_USER=knowledgeos -e POSTGRES_PASSWORD=knowledgeos -e POSTGRES_DB=knowledgeos \
-  pgvector/pgvector:pg16
+  pgvector/pgvector:1.0.0-pg16
 docker exec knowledgeos-db createdb -U knowledgeos knowledgeos_test   # the suite migrates and drops this
 
 alembic upgrade head

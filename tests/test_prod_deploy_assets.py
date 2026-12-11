@@ -240,3 +240,20 @@ def test_ci_runs_the_torch_smoke_check_inside_the_image() -> None:
     assert "scripts/torch_smoke.py" in steps
     source = (ROOT / "scripts" / "torch_smoke.py").read_text(encoding="utf-8")
     assert "from_pretrained" not in source  # never downloads weights (D9)
+
+
+def test_every_database_image_is_the_same_exact_pgvector_version() -> None:
+    """A floating tag such as `pg16` moves: on 2026-12-11 CI got pgvector 1.0.0 while a laptop's
+    copy of the same tag had 0.8.7. Pinned to one exact version everywhere, so local development,
+    the demo, CI and the server all run the same database."""
+    import re
+
+    images = {
+        name: yaml.safe_load((ROOT / name).read_text(encoding="utf-8"))["services"]["db"]["image"]
+        for name in ("docker-compose.yml", "docker-compose.demo.yml", "docker-compose.prod.yml")
+    }
+    ci = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    images["ci.yml"] = ci["jobs"]["test"]["services"]["postgres"]["image"]
+    for where, image in images.items():
+        assert re.fullmatch(r"pgvector/pgvector:\d+\.\d+\.\d+-pg16", image), (where, image)
+    assert len(set(images.values())) == 1, images

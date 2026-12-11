@@ -30,7 +30,7 @@ jobs:
         # Matches docker-compose.yml's own choice (locked decision D7):
         # a plain `postgres:16` image has no `CREATE EXTENSION vector`
         # to offer, and migration 0001 needs it.
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:1.0.0-pg16
         env:
           POSTGRES_USER: knowledgeos
           POSTGRES_PASSWORD: knowledgeos

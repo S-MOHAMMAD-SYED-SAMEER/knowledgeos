@@ -20,7 +20,7 @@ skipped test is not a passed one: for a real run start a pgvector database and n
 ```bash
 docker run -d --name knowledgeos-test-db -p 5433:5432 \
   -e POSTGRES_USER=knowledgeos -e POSTGRES_PASSWORD=knowledgeos -e POSTGRES_DB=knowledgeos_test \
-  pgvector/pgvector:pg16
+  pgvector/pgvector:1.0.0-pg16
 export KNOWLEDGEOS_TEST_DATABASE_URL=postgresql+psycopg://knowledgeos:knowledgeos@localhost:5433/knowledgeos_test
 pytest
 ```
@@ -65,7 +65,7 @@ The counts are from the runs recorded in the README (2026-10-20 unless the READM
 | **CI, Linux** (`test` job: real PostgreSQL + pgvector, no models in the cache, offline flags set) | 1,318 collected: 1,314 passed, 4 skipped | The tests that load the real BGE and cross-encoder weights (CI never downloads them), and the opt-in Gemini test |
 | **CI, Windows** (`windows` job) | 840 passed, 478 skipped | A Windows runner has no PostgreSQL service container, so every database test skips; it exists to catch what only Windows shows (cp1252 reads, symlink privilege) |
 | **Development laptop** (Windows, both models cached, local PostgreSQL) | 1,318 collected: 1,316 passed, 2 skipped | The opt-in Gemini test and the symlink test (this account cannot create symlinks) |
-| **Development laptop**, 2026-12-10, `v2-upgrade` branch | 1,352 collected: 1,350 passed, 2 skipped | The same two |
+| **Development laptop**, 2026-12-11, `v2-upgrade` branch, database `pgvector/pgvector:1.0.0-pg16` | 1,353 collected: 1,351 passed, 2 skipped | The same two |
 
 CI has two more jobs: `docker-build` (builds the image, starts the standalone demo stack and asks it a question, on x86 and
 natively on ARM64, the production server's architecture; it also validates `docker-compose.prod.yml`, `deploy/Caddyfile` and

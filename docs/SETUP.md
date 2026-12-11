@@ -54,7 +54,7 @@ A plain `postgres` image has no `vector` type. The quickest source is the image 
 ```bash
 docker run -d --name knowledgeos-db -p 5432:5432 \
   -e POSTGRES_USER=knowledgeos -e POSTGRES_PASSWORD=knowledgeos -e POSTGRES_DB=knowledgeos \
-  pgvector/pgvector:pg16
+  pgvector/pgvector:1.0.0-pg16
 docker exec knowledgeos-db createdb -U knowledgeos knowledgeos_test    # the test suite migrates and drops this
 ```
 

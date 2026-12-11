@@ -242,3 +242,22 @@ Each entry: **Decision** · **Why** · **Considered instead** · **Trade-off**.
   that is otherwise harmless. Swap is the safety net instead.
 - **Revisit:** after measuring on the real server; if the app's peak on ARM is close to the
   numbers above, a limit of about 1.3 GB on the app would protect the database from it.
+
+### P1-21 The database image is pinned to an exact version: `pgvector/pgvector:1.0.0-pg16`
+
+- **Decision:** every place that starts the database (`docker-compose.yml`, `docker-compose.demo.yml`,
+  `docker-compose.prod.yml`, CI's test service, and the setup commands in the docs) uses
+  `pgvector/pgvector:1.0.0-pg16`, and a test fails if any of them differs or uses a moving tag.
+- **Why:** the old tag, `pg16`, is a moving label. On 2026-12-11 CI got pgvector 1.0.0 from it
+  while this laptop's copy of the same tag still had 0.8.7. A server deployed next month could have
+  got a different database from the one that was tested. With an exact tag, the laptop, CI and
+  the server run the same version, and changing it is a deliberate, reviewed one-line commit.
+- **Chosen version:** 1.0.0 on PostgreSQL 16, because it is exactly what CI had just tested: on
+  2026-12-11 the `pg16` tag and `1.0.0-pg16` pointed to the same image (digest
+  `sha256:e6d8e5e37ceb…`). It has x86 and ARM64 builds.
+- **Considered instead:** pinning the digest too (`…:1.0.0-pg16@sha256:…`): fully byte-for-byte
+  repeatable, but it would also freeze out the base image's security rebuilds, which the
+  maintainers publish under the same version tag. An exact version is the usual balance; the
+  digest is recorded above if it is ever needed.
+- **Trade-off:** pgvector and PostgreSQL bug-fix releases no longer arrive on their own; upgrading
+  means changing the tag (in all places at once; the test enforces that).
