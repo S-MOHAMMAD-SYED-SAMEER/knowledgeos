@@ -64,8 +64,12 @@ RUN pip install . && rm -rf build knowledgeos.egg-info
 # container-local path so the image still runs correctly with no volume
 # configured at all -- see docker-compose.yml for the persistent mount.
 ENV KNOWLEDGEOS_STORAGE_ROOT=/var/lib/knowledgeos/storage
+# The Hugging Face cache directory exists in the image, owned by the app
+# user, so a named volume mounted over it (docker-compose.prod.yml's
+# `models` volume) starts with that ownership and `scripts/download_models.py`
+# can write the two models into it. Empty here: no weights are baked in.
 RUN useradd --system --create-home --home-dir /home/knowledgeos --uid 10001 knowledgeos \
-    && mkdir -p "${KNOWLEDGEOS_STORAGE_ROOT}" \
+    && mkdir -p "${KNOWLEDGEOS_STORAGE_ROOT}" /home/knowledgeos/.cache/huggingface \
     && chown -R knowledgeos:knowledgeos "${KNOWLEDGEOS_STORAGE_ROOT}" /app /home/knowledgeos
 ENV HOME=/home/knowledgeos
 USER knowledgeos

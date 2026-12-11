@@ -48,6 +48,7 @@ from app.api.query import (
     rerank_provider,
     run_query,
 )
+from app.api.rate_limit import rate_limit_demo_query
 from app.api.schemas import QueryFiltersIn, QueryRequest, QueryResponse
 from app.config import Settings, get_settings
 from app.db.session import get_session
@@ -97,7 +98,16 @@ def _error(request: Request, exc: HTTPException):
             "back_label": "Back to the demo",
         },
         status_code=exc.status_code,
+        # A 429 carries `Retry-After`; the page must keep it.
+        headers=getattr(exc, "headers", None),
     )
+
+
+def error_page(request: Request, exc: HTTPException):
+    """The demo's styled error page, for the application's exception handler:
+    an error raised before a `/demo` route body runs (the rate limit's 429)
+    never reaches `_error` inside the route."""
+    return _error(request, exc)
 
 
 def _require_demo_mode(settings: Settings) -> None:
@@ -147,7 +157,11 @@ def _demo_answer_context(response: QueryResponse) -> dict:
     }
 
 
-@router.post("/query")
+# The same per-visitor limit `POST /query` and `POST /ui/query` carry. This is
+# the route a public visitor actually reaches, and each call runs real
+# embedding and cross-encoder work on the server's CPU, so it is the one that
+# most needs it. Off unless `Settings.demo_rate_limit_enabled` is true.
+@router.post("/query", dependencies=[Depends(rate_limit_demo_query)])
 def demo_query_submit(
     request: Request,
     session: Annotated[Session, Depends(get_session)],
@@ -182,4 +196,4 @@ def demo_query_submit(
     )
 
 
-__all__ = ["router"]
+__all__ = ["error_page", "router"]

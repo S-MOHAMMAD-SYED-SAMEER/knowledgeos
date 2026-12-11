@@ -1,0 +1,198 @@
+# Production stack for one small server: Phase 1, an AWS EC2 t4g.small (ARM,
+# 2 vCPU, 2 GiB) in ap-south-1. The full runbook is scripts/deploy_aws.md; the
+# reasons for each choice are in docs/DECISIONS.md.
+#
+#   cp deploy/prod.env.example .env       # then fill in the two values
+#   docker compose -f docker-compose.prod.yml build
+#   docker compose -f docker-compose.prod.yml run --rm models   # once: the two models
+#   docker compose -f docker-compose.prod.yml up -d             # db -> migrate -> app -> caddy
+#
+# What it runs, and what it does not:
+#   - The integrated demo mode (Settings.demo_mode): real retrieval, real BGE
+#     embeddings, real cross-encoder reranking, and scripted answers for the
+#     curated questions. No Gemini key is passed to any container, so no
+#     model call is possible and nothing here can spend money on one.
+#   - Uploads, re-indexing and feedback answer 403 (the demo mode's guard).
+#   - The per-visitor rate limit (10 questions a minute) on every query route.
+#   - Only Caddy is reachable from the internet (ports 80 and 443). The app's
+#     port 8000 and the database are reachable only inside this network.
+#
+# Different project name from the local docker-compose.yml, so rehearsing this
+# stack on a laptop never touches the local development database or volumes.
+name: knowledgeos-prod
+
+# Every service's logs are capped: three files of 10 MB each, oldest deleted
+# first, so container logs can never fill the 20 GB disk (Docker's own default
+# keeps them forever).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-app-env: &app-env
+  # `${POSTGRES_PASSWORD:?...}` makes compose refuse to start, with this
+  # message, if the password is missing from .env -- never a silent default.
+  KNOWLEDGEOS_DATABASE_URL: postgresql+psycopg://knowledgeos:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see deploy/prod.env.example)}@db:5432/knowledgeos
+  KNOWLEDGEOS_ENVIRONMENT: production
+  KNOWLEDGEOS_DEMO_MODE: "true"
+  KNOWLEDGEOS_DEMO_RATE_LIMIT_ENABLED: "true"
+  # The application loads both models with local_files_only=True already;
+  # this also stops huggingface_hub itself from ever reaching the network.
+  HF_HUB_OFFLINE: "1"
+
+# One image, built once and shared by the three services that run it.
+x-app: &app
+  build:
+    context: .
+  image: knowledgeos-app:prod
+  environment: *app-env
+  networks: [web]
+  logging: *logging
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: knowledgeos
+      # Read only when the database volume is first created. Changing it in
+      # .env later does not change the password of an existing database.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see deploy/prod.env.example)}
+      POSTGRES_DB: knowledgeos
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U knowledgeos -d knowledgeos"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      # The very first start creates the database, which is slower. Failures in
+      # the first 2 minutes do not count. (Found in the ARM rehearsal, where
+      # creating it under emulation took about 3 minutes; native ARM is seconds.)
+      start_period: 120s
+      start_interval: 2s
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    networks: [web]
+    logging: *logging
+
+  # Migrations stay a separate, explicit step (locked decision D8): this one-shot
+  # service runs `alembic upgrade head` and exits; the app starts only after it
+  # succeeded. Re-running it on every `up` is safe: at head, it does nothing.
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+    # The image's /health check is for the web app; this one-off job serves no
+    # page, and would otherwise be reported "unhealthy" while it runs.
+    healthcheck:
+      disable: true
+
+  # Run once, by hand, before the first `up`:
+  #   docker compose -f docker-compose.prod.yml run --rm models
+  # Downloads BAAI/bge-small-en-v1.5 and cross-encoder/ms-marco-MiniLM-L-6-v2
+  # (about 200 MB) into the `models` volume with the project's own script. The
+  # app then mounts that volume read-only and never downloads anything itself.
+  # In the `setup` profile, so `up` never starts it.
+  models:
+    <<: *app
+    profiles: ["setup"]
+    command: ["python", "scripts/download_models.py"]
+    environment:
+      <<: *app-env
+      HF_HUB_OFFLINE: "0"
+    volumes:
+      - models:/home/knowledgeos/.cache/huggingface
+      # scripts/ is not copied into the image; mounted only for this step.
+      - ./scripts:/app/scripts:ro
+    restart: "no"
+    healthcheck:
+      disable: true
+
+  app:
+    <<: *app
+    # One process on purpose: each extra worker would load both models again
+    # (about 0.5 GB more), and the rate limiter's counts live in this process.
+    #
+    # --proxy-headers / --forwarded-allow-ips: believe X-Forwarded-For only when
+    # the request comes from Caddy's fixed address below, so the rate limiter
+    # sees each visitor's real IP. A request from anywhere else keeps its own
+    # address, so nobody can dodge the limit by sending a fake header.
+    command:
+      - uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --proxy-headers
+      - --forwarded-allow-ips
+      - 10.89.0.10
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    # The image's own check (/health), with a longer start-up allowance. Before
+    # it answers, the app stores the demo documents and loads the embedding
+    # model: 2 minutes in the local rehearsal of 2026-12-10 on a busy laptop,
+    # and a 2-core server may be as slow. With the image's 10 seconds, Docker
+    # marked the app unhealthy and Compose never started Caddy. Failures in
+    # the first 5 minutes do not count; it is checked every 5 seconds until it
+    # first passes, then every 30.
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).status == 200 else 1)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 300s
+      start_interval: 5s
+    # Reachable by Caddy on this network only: no `ports:`, so nothing on the
+    # internet can reach port 8000 directly.
+    expose: ["8000"]
+    volumes:
+      - storage:/var/lib/knowledgeos/storage
+      - models:/home/knowledgeos/.cache/huggingface:ro
+
+  caddy:
+    image: caddy:2.11
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      # The public name Caddy gets an HTTPS certificate for, e.g.
+      # 13-233-1-2.sslip.io. `localhost` for a rehearsal on a laptop.
+      KNOWLEDGEOS_SITE_ADDRESS: ${KNOWLEDGEOS_SITE_ADDRESS:?Set KNOWLEDGEOS_SITE_ADDRESS in .env (see deploy/prod.env.example)}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates and Caddy's account key: kept across restarts, so a
+      # restart never asks Let's Encrypt for a new certificate.
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      web:
+        # Fixed, so the app can trust proxy headers from this one address.
+        ipv4_address: 10.89.0.10
+    logging: *logging
+
+networks:
+  web:
+    ipam:
+      config:
+        - subnet: 10.89.0.0/24
+
+volumes:
+  db-data:
+  storage:
+  models:
+  caddy-data:
+  caddy-config:

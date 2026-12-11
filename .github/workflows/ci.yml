@@ -11,7 +11,9 @@
 #                 service containers), and so do the ones that need the models; they run in `test`.
 #   docker-build  Builds the image and runs the documented one-command demo
 #                 (`docker compose -f docker-compose.demo.yml up --build`), then asks it a question.
-#                 It had never been built anywhere automated.
+#                 It had never been built anywhere automated. Runs on x86 and on ARM64 (the
+#                 production server's architecture), and checks the production files
+#                 (docker-compose.prod.yml, deploy/Caddyfile, scripts/server_setup.sh).
 #   audit         pip-audit over the installed dependencies.
 name: CI
 
@@ -108,14 +110,31 @@ jobs:
         run: pytest -q
 
   docker-build:
-    runs-on: ubuntu-latest
+    # Twice: on x86 (the laptop and the usual runner) and natively on ARM64, the
+    # architecture of the production server (AWS t4g.small, Graviton). The image
+    # pulls a different torch wheel on each, so only building on both proves both.
+    # GitHub's ARM runners are free for public repositories.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Both compose files are valid
+      - name: All three compose files are valid
         run: |
           docker compose -f docker-compose.demo.yml config -q
           KNOWLEDGEOS_HF_HUB=/tmp/hf docker compose -f docker-compose.yml config -q
+          KNOWLEDGEOS_SITE_ADDRESS=localhost POSTGRES_PASSWORD=ci-only \
+            docker compose -f docker-compose.prod.yml config -q
+
+      - name: The production Caddyfile and server setup script are valid
+        run: |
+          docker run --rm -e KNOWLEDGEOS_SITE_ADDRESS=example.sslip.io \
+            -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2.11 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          shellcheck scripts/server_setup.sh
 
       - name: Build and start the standalone demo (db, migrate, seed, app)
         run: docker compose -f docker-compose.demo.yml up --build -d
@@ -147,6 +166,13 @@ jobs:
           assert answer["citations"], answer
           print("answered with", len(answer["citations"]), "citation(s) from", answer["model"])
           PY
+
+      - name: PyTorch runs a model of the app's shape on this architecture
+        # Random weights, nothing downloaded (D9). On the ARM runner this is native ARM64,
+        # which emulation on an x86 laptop could not test in a usable time.
+        run: |
+          docker compose -f docker-compose.demo.yml run --rm --no-deps -T \
+            -v "$PWD/scripts:/app/scripts:ro" app python scripts/torch_smoke.py
 
       - name: Logs, if anything failed
         if: failure()

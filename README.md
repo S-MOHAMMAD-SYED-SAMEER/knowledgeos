@@ -321,6 +321,7 @@ pull request; no API key anywhere):
 | **CI, Linux** (`test`: real PostgreSQL + pgvector, no models in the cache) | 1,318 collected: **1,314 passed**, 4 skipped, 0 failed |
 | **CI, Windows** (`windows`: everything that needs neither PostgreSQL nor the models) | 840 passed, 478 skipped, 0 failed |
 | **Windows laptop**, both models cached | 1,318 collected: **1,316 passed**, 2 skipped, 0 failed |
+| **Windows laptop**, both models cached, **2026-12-10, `v2-upgrade` branch** (Phase 1 deployment files) | 1,352 collected: **1,350 passed**, 2 skipped, 0 failed |
 
 (The earlier "models not in the cache" laptop row was not re-measured for this
 commit, so it is not repeated here.)
@@ -506,6 +507,14 @@ docker compose up --build -d db
 docker compose run --rm app alembic upgrade head
 docker compose up --build app
 ```
+
+**For one server on the internet** there is a separate production stack,
+`docker-compose.prod.yml`: the keyless integrated demo with its rate limit,
+Caddy in front for automatic HTTPS, capped logs, and nothing but ports 80 and
+443 reachable. The step-by-step AWS runbook is
+[scripts/deploy_aws.md](scripts/deploy_aws.md), and the reason for each choice
+is in [docs/DECISIONS.md](docs/DECISIONS.md). It has been rehearsed locally,
+not deployed yet: there is still no public instance.
 
 **This image has since been built and run from `docker-compose.yml` (Live
 Mode, shown above)**, on a Windows Docker Desktop laptop: the database,

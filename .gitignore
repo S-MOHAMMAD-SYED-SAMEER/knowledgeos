@@ -13,3 +13,9 @@ venv/
 
 # Local data (uploads, rendered pages, eval report artifacts)
 var/
+
+# Private keys (e.g. the AWS SSH key pair). They belong in ~/.ssh, never in this repository.
+*.pem
+*.key
+id_rsa*
+id_ed25519*

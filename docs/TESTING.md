@@ -45,6 +45,7 @@ About 80 test files, in groups:
 | API and UI: `test_query_api`, `test_feedback_api`, `test_health`, `test_ready`, `test_ui`, `test_demo_ui` | Endpoints, readiness, the answer page (numbered citations, collapsed evidence), the Evaluation page reading the committed results, the "model is busy" page |
 | Demos: `test_demo_*` | Both demo mechanisms, the mutation guard that makes them read-only, the rate limiter, the five scripted scenarios |
 | Architecture: `test_isolation`, `test_docker_assets`, `test_config`, `test_migration`, `test_db`, `test_models` | No application module may select a fake provider, the application never imports the evaluation package, full-text search is never labelled BM25, the compose files and Dockerfile are consistent, the migrations apply |
+| Production deployment: `test_prod_deploy_assets`, `test_demo_page_rate_limit` | Only Caddy is reachable from outside; the app trusts proxy headers from Caddy's address only (a forged header changes nothing); demo mode, the rate limit and no model key; capped logs; restarts; the start-up allowance; the server setup script; CI's ARM build. The rate limit on `/demo/query` and its HTML 429 page |
 
 Three kinds of check are worth singling out, because they are the ones that stop a claim drifting from the evidence:
 
@@ -64,8 +65,11 @@ The counts are from the runs recorded in the README (2026-10-20 unless the READM
 | **CI, Linux** (`test` job: real PostgreSQL + pgvector, no models in the cache, offline flags set) | 1,318 collected: 1,314 passed, 4 skipped | The tests that load the real BGE and cross-encoder weights (CI never downloads them), and the opt-in Gemini test |
 | **CI, Windows** (`windows` job) | 840 passed, 478 skipped | A Windows runner has no PostgreSQL service container, so every database test skips; it exists to catch what only Windows shows (cp1252 reads, symlink privilege) |
 | **Development laptop** (Windows, both models cached, local PostgreSQL) | 1,318 collected: 1,316 passed, 2 skipped | The opt-in Gemini test and the symlink test (this account cannot create symlinks) |
+| **Development laptop**, 2026-12-10, `v2-upgrade` branch | 1,352 collected: 1,350 passed, 2 skipped | The same two |
 
-CI has two more jobs: `docker-build` (builds the image, starts the standalone demo stack and asks it a question) and `audit`
+CI has two more jobs: `docker-build` (builds the image, starts the standalone demo stack and asks it a question, on x86 and
+natively on ARM64, the production server's architecture; it also validates `docker-compose.prod.yml`, `deploy/Caddyfile` and
+`scripts/server_setup.sh`) and `audit`
 (`pip-audit` over the installed dependencies). No job sets a model key.
 
 ## The skipped tests, and why none is faked

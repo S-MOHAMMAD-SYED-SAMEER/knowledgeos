@@ -1,0 +1,42 @@
+# Caddy: the only thing on this server that the internet can reach.
+#
+# It gets a free HTTPS certificate from Let's Encrypt for the site address on
+# first start, renews it on its own, redirects http:// to https://, and passes
+# every request on to the app over the private Docker network.
+#
+# KNOWLEDGEOS_SITE_ADDRESS comes from .env (see deploy/prod.env.example):
+#   13-233-1-2.sslip.io   on the server (sslip.io turns the IP into a name)
+#   localhost             for a rehearsal on a laptop (Caddy's own local
+#                         certificate, which browsers and curl will warn about)
+
+{
+	servers {
+		# HTTP/1.1 and HTTP/2 only. HTTP/3 would need UDP port 443 open in the
+		# security group too, and adds nothing a demo needs.
+		protocols h1 h2
+	}
+}
+
+{$KNOWLEDGEOS_SITE_ADDRESS} {
+	encode zstd gzip
+
+	# The public page opens in demo mode: the bare address goes to /demo.
+	# Exact match on "/" only; every other path is passed through untouched.
+	redir / /demo 302
+
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		-Server
+	}
+
+	# Tell browsers to use HTTPS only, for a year. Not for a localhost
+	# rehearsal: a browser would remember it for every localhost port.
+	@public not host localhost
+	header @public Strict-Transport-Security "max-age=31536000"
+
+	# Caddy sets X-Forwarded-For to the visitor's real address and, because no
+	# trusted_proxies are configured, ignores any X-Forwarded-For a visitor sends.
+	reverse_proxy app:8000
+}

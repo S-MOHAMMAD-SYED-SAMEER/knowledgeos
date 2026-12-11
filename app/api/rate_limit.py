@@ -1,9 +1,11 @@
 """Rate limiting for the public standalone demo's query endpoints.
 
 Scoped narrowly, the same way `app/api/demo_guard.py` is: one dependency,
-added only to `POST /query` and `POST /ui/query` — the two routes that run
-real retrieval/reranking/generation work per call and are the ones a
-scripted loop against a public, credential-free demo would actually target.
+added only to `POST /query`, `POST /ui/query` and `POST /demo/query` — the
+three routes that run real retrieval/reranking/generation work per call and
+are the ones a scripted loop against a public, credential-free demo would
+actually target. (`POST /demo/query` was missing until 2026-12-10, when a
+measured run showed 13 questions in a minute all answered with the limit on.)
 Every other route (`/health`, `/ready`, document reads, the rest of the UI)
 is untouched.
 
@@ -35,12 +37,15 @@ so a test can control both without a real sleep and without needing
   `InMemoryRateLimiter` this process uses; a test overrides it with a
   fresh instance built on its own injected clock function.
 
-**Not `X-Forwarded-For`.** No hosting target is chosen yet, and trusting a
-client-supplied header with no configured, known proxy in front of this
-process would let a visitor set their own header and evade the limit
-entirely. `client_identity` reads the direct ASGI peer address
-(`Request.client.host`) until a specific, trusted proxy mechanism is
-deliberately added later.
+**This module never reads `X-Forwarded-For` itself.** Trusting a
+client-supplied header would let a visitor set their own and evade the
+limit. `client_identity` reads the direct ASGI peer address
+(`Request.client.host`). Behind the production proxy
+(`docker-compose.prod.yml`), uvicorn runs with `--proxy-headers
+--forwarded-allow-ips <Caddy's fixed address>`: uvicorn replaces the peer
+address with the forwarded one **only** for requests from that one address,
+so this function sees each visitor's real IP there, and a forged header from
+anywhere else changes nothing (`tests/test_prod_deploy_assets.py`).
 """
 
 from __future__ import annotations

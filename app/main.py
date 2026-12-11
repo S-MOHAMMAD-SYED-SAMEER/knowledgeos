@@ -73,11 +73,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # The UI is HTML, so its errors are HTML. FastAPI's own handlers answer with JSON, which is right
     # for the API and wrong for a person who mistyped a URL or pressed a button a demo refuses.
-    # Anything outside `/ui` keeps FastAPI's behaviour exactly.
+    # The visitor-facing demo (`/demo`) is HTML too, and gets its own page with a link back to the
+    # demo; its 429 keeps `Retry-After`. Anything outside `/ui` and `/demo` keeps FastAPI's behaviour
+    # exactly.
     @app.exception_handler(StarletteHTTPException)
     async def _http_error(request: Request, exc: StarletteHTTPException):
-        if request.url.path.startswith("/ui"):
+        path = request.url.path
+        if path.startswith("/ui"):
             return ui_routes.error_page(request, status_code=exc.status_code, detail=str(exc.detail))
+        if path == "/demo" or path.startswith("/demo/"):
+            return demo_routes.error_page(request, exc)
         return await http_exception_handler(request, exc)
 
     @app.exception_handler(RequestValidationError)
